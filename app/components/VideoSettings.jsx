@@ -1,11 +1,12 @@
 import {
   Animated,
   StyleSheet,
+  Switch,
   Text,
   TouchableOpacity,
   View,
 } from "react-native";
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   GestureHandlerRootView,
   ScrollView,
@@ -14,9 +15,10 @@ import {
 const VideoSettings = ({
   toggleSettings,
   setToggleSettings,
-  subtileTracks,
-  subtitleIndex,
-  setSubtitleIndex,
+  isFullScreen,
+  qualitySources,
+  qualityIndex,
+  setQualityIndex,
 }) => {
   const slideAnim = useRef(new Animated.Value(0)).current;
 
@@ -24,13 +26,13 @@ const VideoSettings = ({
     Animated.timing(slideAnim, {
       toValue: toggleSettings ? 1 : 0,
       duration: 300,
-      useNativeDriver: false, // must be false to animate height
+      useNativeDriver: false,
     }).start();
   }, [toggleSettings]);
 
   const animatedHeight = slideAnim.interpolate({
     inputRange: [0, 1],
-    outputRange: [0, 300],
+    outputRange: [0, isFullScreen ? 300 : 400],
   });
 
   return (
@@ -41,43 +43,47 @@ const VideoSettings = ({
           style={styles.fullscreenTouchable}
         />
       )}
-      <Animated.View style={[styles.container, { height: animatedHeight }]}>
+      <Animated.View
+        style={[
+          styles.container,
+          {
+            height: animatedHeight,
+            width: isFullScreen ? 450 : "100%",
+            marginHorizontal: isFullScreen ? "auto" : 0,
+          },
+        ]}
+      >
         <Text style={styles.title}>VideoSettings</Text>
         <ScrollView
           scrollEnabled={true}
           contentContainerStyle={styles.scrollContent}
         >
-          <Text style={styles.subtitleLabel}>Subtitles</Text>
+          <Text style={styles.subtitleLabel}>Quality</Text>
           <View style={styles.subtitleWrapper}>
-            {subtileTracks?.map((track, index) => (
+            {qualitySources?.map((track, index) => (
               <TouchableOpacity
                 key={index}
                 style={[
                   {
                     backgroundColor:
-                      subtitleIndex !== index ? "#32a88b" : "transparent",
+                      qualityIndex !== index ? "#32a88b" : "transparent",
                     borderColor:
-                      subtitleIndex === index ? "#32a88b" : "transparent",
-                    borderWidth: subtitleIndex === index ? 1 : 0,
+                      qualityIndex === index ? "#32a88b" : "transparent",
+                    borderWidth: qualityIndex === index ? 1 : 0,
                   },
                   styles.subBtn,
                 ]}
-                onPress={() => setSubtitleIndex(index)}
+                onPress={() => setQualityIndex(index)}
               >
                 <Text
                   style={{
-                    color: subtitleIndex === index ? "#32a88b" : "#fff",
+                    color: qualityIndex === index ? "#32a88b" : "#fff",
                     textAlign: "center",
                     paddingVertical: 10,
                     paddingHorizontal: 10,
                   }}
                 >
-                  {track.lang.slice(0, 2)}{" "}
-                  {track.lang.toLowerCase().includes("dubtitle") && "Dub"}
-                  {track.lang.toLowerCase().includes("simplified") &&
-                    "Simplified"}
-                  {track.lang.toLowerCase().includes("traditional") &&
-                    "Traditional"}
+                  {track.quality}
                 </Text>
               </TouchableOpacity>
             ))}
@@ -97,6 +103,8 @@ const styles = StyleSheet.create({
     height: "100%",
     backgroundColor: "rgba(0, 0, 0, 0.3)",
     zIndex: 10,
+    justifyContent: "center",
+    alignItems: "center",
   },
   fullscreenTouchable: {
     position: "absolute",
@@ -106,12 +114,13 @@ const styles = StyleSheet.create({
   container: {
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
-    width: "100%",
     backgroundColor: "#1f1f1f",
     position: "absolute",
     bottom: 0,
     zIndex: 11,
     overflow: "hidden",
+    padding: 10,
+    gap: 10,
   },
   title: {
     color: "#fff",
@@ -132,8 +141,6 @@ const styles = StyleSheet.create({
     fontSize: 16,
   },
   subtitleWrapper: {
-    flexDirection: "row",
-    flexWrap: "wrap",
     gap: 5,
   },
   subBtn: {

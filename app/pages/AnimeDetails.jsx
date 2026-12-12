@@ -32,25 +32,60 @@ const AnimeDetails = ({ route }) => {
   const [loading, setLoading] = useState(false);
   const [desToggle, setDesToggle] = useState(false);
   const isInWatchList = data?.id ? inWatchList(id) : false;
-  const [metaData, setMetaData] = useState();
-  const [anilist, setAnilist] = useState();
   const navigation = useNavigation();
+  const [remainingSeconds, setRemainingSeconds] = useState(null);
 
-  function getTime(time) {
-    const timestamp = time; // Unix timestamp in seconds
-    const date = new Date(timestamp * 1000); // Convert to milliseconds
-    const formattedDate = date.toLocaleString(); // You can customize this format
-    return formattedDate;
+  useEffect(() => {
+    if (remainingSeconds === null) return;
+
+    const timer = setInterval(() => {
+      setRemainingSeconds((prev) => {
+        if (prev <= 1) {
+          clearInterval(timer);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+
+    return () => clearInterval(timer);
+  }, [remainingSeconds]);
+  function getTime(seconds) {
+    let time;
+    if (!seconds) {
+      time = {
+        d: "00",
+        h: "00",
+        m: "00",
+        s: "00",
+      };
+    } else {
+      const days = Math.floor(seconds / (3600 * 24));
+      const hrs = Math.floor((seconds % (3600 * 24)) / 3600);
+      const mins = Math.floor((seconds % 3600) / 60);
+      const secs = seconds % 60;
+      time = {
+        d: String(days).padStart(2, "0"),
+        h: String(hrs).padStart(2, "0"),
+        m: String(mins).padStart(2, "0"),
+        s: String(secs).padStart(2, "0"),
+      };
+    }
+    return time;
   }
+
   useEffect(() => {
     const fetchData = async () => {
       try {
         setLoading(true);
         const apiUrl = process.env.EXPO_PUBLIC_API_URL;
-        const response = await fetch(`${apiUrl}/anime/zoro/info?id=${id}`);
+        const response = await fetch(
+          `${apiUrl}/meta/anilist/info/${id}?provider=animepahe`
+        );
         console.log("Anime Id: ", id);
         const res = await response.json();
         setData(res);
+        setRemainingSeconds(res.nextAiringEpisode?.timeUntilAiring);
       } catch (error) {
         console.error(error);
       } finally {
@@ -62,53 +97,7 @@ const AnimeDetails = ({ route }) => {
     fetchData();
   }, [id]);
 
-  useEffect(() => {
-    if (data) {
-      const fetchMeta = async () => {
-        try {
-          setMetaData();
-          const apiUrl = process.env.EXPO_PUBLIC_API_URL;
-          const meta = await fetch(`${apiUrl}/meta/mal/info/${data?.malID}`);
-          console.log("MAL Id: ", data.malID);
-          const metaRes = await meta.json();
-          setMetaData(metaRes);
-          console.log("meta data: ", metaRes);
-          console.log(
-            "trailer link: ",
-            `${metaData?.trailer?.site}${metaData?.trailer?.id}`
-          );
-          console.log("trailer thumbnail: ", `${metaData?.trailer?.thumbnail}`);
-        } catch (error) {
-          console.log("error fetching meta data: ", error);
-        }
-      };
-      const fetchAnilistMeta = async () => {
-        try {
-          setAnilist();
-          const apiUrl = process.env.EXPO_PUBLIC_API_URL;
-          const meta = await fetch(
-            `${apiUrl}/meta/anilist/info/${data?.alID}?provider=gogoanime`
-          );
-          console.log("anilist id: ", data.alID);
-          const metaRes = await meta.json();
-          setAnilist(metaRes);
-          console.log("meta data: ", metaRes);
-          console.log(
-            "trailer link: ",
-            `${metaData?.trailer?.site}${metaData?.trailer?.id}`
-          );
-          console.log("trailer thumbnail: ", `${metaData?.trailer?.thumbnail}`);
-        } catch (error) {
-          console.log("error fetching meta data: ", error);
-        }
-      };
-      fetchMeta();
-      fetchAnilistMeta();
-    }
-  }, [data]);
-
-  const trailerLink = `${metaData?.trailer?.site}${metaData?.trailer?.id}`;
-  if (!data && loading) {
+  if (loading) {
     return (
       <View style={styles.container}>
         <Text>
@@ -120,17 +109,17 @@ const AnimeDetails = ({ route }) => {
   return (
     <SafeAreaView style={styles.container}>
       <ScrollView>
-        <ImageBackground
-          style={styles.image}
-          source={{ uri: anilist?.cover || data?.image }}
-        >
+        <ImageBackground style={styles.image} source={{ uri: data?.cover }}>
           <LinearGradient
-            colors={["transparent", "#001"]}
+            colors={["transparent", "#1a1a1a"]}
             start={{ x: 0.5, y: 0.7 }}
             end={{ x: 0.5, y: 0 }}
             style={{ height: 55 }}
           >
-            <TouchableOpacity onPress={() => navigation.goBack()}>
+            <TouchableOpacity
+              style={{ zIndex: 100 }}
+              onPress={() => navigation.goBack()}
+            >
               <Icon
                 style={{ padding: 10 }}
                 name="keyboard-backspace"
@@ -140,17 +129,11 @@ const AnimeDetails = ({ route }) => {
             </TouchableOpacity>
           </LinearGradient>
           <LinearGradient
-            colors={["transparent", "#001"]}
+            colors={["transparent", "#1a1a1a"]}
             start={{ x: 0.5, y: 0 }}
             end={{ x: 0.5, y: 1 }}
             style={styles.slide}
           >
-            <View style={{ alignItems: "center", paddingTop: 20 }}>
-              <Image
-                style={{ width: 125, height: 175 }}
-                source={{ uri: anilist?.image || data?.image }}
-              />
-            </View>
             <View
               style={{
                 flexDirection: "row",
@@ -165,7 +148,9 @@ const AnimeDetails = ({ route }) => {
             >
               <View style={{ width: "90%" }}>
                 <Text style={styles.text} numberOfLines={1}>
-                  {data?.title}
+                  {data?.title.english ||
+                    data?.title.romaji ||
+                    data?.title.native}
                 </Text>
                 <View
                   style={{
@@ -196,14 +181,14 @@ const AnimeDetails = ({ route }) => {
                     }}
                   >
                     <Icon name="star-rate" color={"#32a88b"} size={15} />
-                    {metaData?.rating && (
+                    {data?.rating && (
                       <Text
                         style={{
                           fontSize: 13,
                           color: "#fff",
                         }}
                       >
-                        {metaData?.rating.toFixed(1)}
+                        {(data?.rating / 10).toFixed(1)}
                       </Text>
                     )}
                   </View>
@@ -233,41 +218,116 @@ const AnimeDetails = ({ route }) => {
                   )}
                 </View>
               </View>
-              <TouchableOpacity
-                style={styles.btn2}
-                onPress={() => addToWatchList(data)}
-              >
-                <Text>
-                  {data && (
-                    <Icon
-                      name={isInWatchList ? "bookmark-added" : "bookmark-add"}
-                      size={30}
-                      color={isInWatchList ? "#32a88b" : "#fff"}
-                    />
-                  )}
-                </Text>
-              </TouchableOpacity>
+              {data && (
+                <TouchableOpacity
+                  onPress={() => addToWatchList(data)}
+                  style={styles.btn2}
+                >
+                  <Icon
+                    name={!inWatchList(data?.id) ? "add" : "remove"}
+                    size={20}
+                    color={"#fff"}
+                  />
+                </TouchableOpacity>
+              )}
             </View>
           </LinearGradient>
         </ImageBackground>
         <GenreTagList genres={data?.genres} />
         <View
-          style={{ width: "100%", justifyContent: "center", minHeight: 35 }}
+          style={{
+            width: "100%",
+            justifyContent: "center",
+            minHeight: 40,
+            alignItems: "center",
+            marginTop: 10,
+          }}
         >
-          {anilist?.nextAiringEpisode ? (
-            <Text
-              style={{ color: "#32a88b", fontWeight: "bold", paddingLeft: 10 }}
+          <View
+            style={{
+              display: "flex",
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-evenly",
+              width: "90%",
+              backgroundColor: "#000",
+              marginHorizontal: "auto",
+              borderRadius: 50,
+              height: 60,
+            }}
+          >
+            <View
+              style={{
+                color: "#32a88b",
+                justifyContent: "center",
+                alignItems: "center",
+                width: 30,
+              }}
             >
-              Episode {anilist?.nextAiringEpisode?.episode} Estimated Release
-              Time: {getTime(anilist?.nextAiringEpisode?.airingTime)}
-            </Text>
-          ) : (
-            <Text
-              style={{ color: "#32a88b", fontWeight: "bold", paddingLeft: 10 }}
+              <Text
+                style={{ color: "#32a88b", fontSize: 15, fontWeight: "700" }}
+              >
+                {getTime(remainingSeconds).d}
+              </Text>
+              <Text style={{ color: "#32a88b", lineHeight: 15, fontSize: 10 }}>
+                days
+              </Text>
+            </View>
+            <Text style={{ color: "#32a88b" }}>:</Text>
+            <View
+              style={{
+                color: "#32a88b",
+                justifyContent: "center",
+                alignItems: "center",
+                width: 30,
+              }}
             >
-              No Estimated Release Date
-            </Text>
-          )}
+              <Text
+                style={{ color: "#32a88b", fontSize: 15, fontWeight: "700" }}
+              >
+                {getTime(remainingSeconds).h}
+              </Text>
+              <Text style={{ color: "#32a88b", lineHeight: 15, fontSize: 10 }}>
+                hrs
+              </Text>
+            </View>
+            <Text style={{ color: "#32a88b" }}>:</Text>
+            <View
+              style={{
+                color: "#32a88b",
+                width: 30,
+                justifyContent: "center",
+                alignItems: "center",
+              }}
+            >
+              <Text
+                style={{ color: "#32a88b", fontSize: 15, fontWeight: "700" }}
+              >
+                {getTime(remainingSeconds).m}
+              </Text>
+              <Text style={{ color: "#32a88b", lineHeight: 15, fontSize: 10 }}>
+                min
+              </Text>
+            </View>
+            <Text style={{ color: "#32a88b" }}>:</Text>
+            <View
+              style={{
+                color: "#32a88b",
+                width: 30,
+                justifyContent: "center",
+                alignItems: "center",
+              }}
+            >
+              <Text
+                style={{ color: "#32a88b", fontSize: 15, fontWeight: "700" }}
+              >
+                {getTime(remainingSeconds).s}
+              </Text>
+              <Text style={{ color: "#32a88b", lineHeight: 15, fontSize: 10 }}>
+                sec
+              </Text>
+            </View>
+          </View>
         </View>
         <Text numberOfLines={desToggle ? null : 5} style={styles.des}>
           {data?.description}
@@ -342,20 +402,25 @@ const AnimeDetails = ({ route }) => {
             </Text>
           </TouchableOpacity>
         </View>
-        <View style={{ height: 300, alignItems: "center" }}>
+        <View style={{ height: 250, alignItems: "center" }}>
           {tab === "Episodes" && data?.episodes?.length > 0 && (
             <AnimeDetailsEpList
               ep={data.episodes}
               image={data?.image}
-              hasDub={data.hasDub}
-              hasSub={data.hasSub}
-              cover={anilist?.cover || data?.image}
+              // hasDub={data.hasDub}
+              // hasSub={data.hasSub}
+              cover={data?.cover || data.image}
+              name={
+                data?.title?.english ||
+                data?.title?.romaji ||
+                data?.title.native
+              }
             />
           )}
           {tab === "Related" && (
-            <Slidinglist data={data?.relatedAnime} limit={15} />
+            <Slidinglist data={data?.relations} limit={15} />
           )}
-          {tab === "Trailer" && (
+          {tab === "Trailer" && data?.trailer?.id && (
             <View style={{ width: "100%", alignItems: "center" }}>
               <View style={{ width: "100%" }}>
                 <Text
@@ -368,25 +433,30 @@ const AnimeDetails = ({ route }) => {
                     paddingLeft: 10,
                   }}
                 >
-                  {data?.title} Trailer
+                  {data?.title.english ||
+                    data?.title.romaji ||
+                    data?.title.native}{" "}
+                  Trailer
                 </Text>
               </View>
               <YoutubeIframe
                 height={250}
                 width={"95%"}
                 play={false}
-                videoId={metaData?.trailer?.id}
+                videoId={data?.trailer?.id}
                 webViewProps={{
                   allowsFullscreenVideo: false,
                 }}
                 initialPlayerParams={{
-                  controls: 0, // Hide playback controls
+                  controls: false, // Hide playback controls
                   modestbranding: true, // Hide YouTube logo
                   showinfo: false, // Deprecated, but still safe
                   rel: false, // Disable related videos at end
                   fs: 0, // Disable fullscreen button
                   iv_load_policy: 0, // Hide annotations
                   loop: true,
+                  showClosedCaptions: true,
+                  playerLang: "english",
                 }}
               />
             </View>
@@ -396,9 +466,7 @@ const AnimeDetails = ({ route }) => {
           )}
         </View>
         <View>
-          {anilist?.characters && (
-            <CharacterList characters={anilist?.characters} />
-          )}
+          {data?.characters && <CharacterList characters={data?.characters} />}
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -410,7 +478,7 @@ export default AnimeDetails;
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#001",
+    backgroundColor: "#1f1f1f",
     justifyContent: "center",
     alignItems: "center",
   },
@@ -442,9 +510,17 @@ const styles = StyleSheet.create({
     width: "100%",
   },
   btn2: {
-    backgroundColor: "transparent",
-    borderRadius: 50,
+    backgroundColor: "rgba(0, 0, 0, 0.51)",
+    marginTop: 10,
     padding: 10,
+    borderRadius: 10,
+    borderColor: "#fff",
+    borderWidth: 1,
+    height: 45,
+    width: 45,
+    display: "flex",
+    justifyContent: "center",
+    alignItems: "center",
   },
   btnText: {
     color: "#fff",

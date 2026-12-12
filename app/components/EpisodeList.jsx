@@ -30,7 +30,7 @@ const splitIntoChunks = (array, isDub) => {
   return result;
 };
 
-const EpisodeList = ({ ep, image, currentEp, isDub, hasSub, hasDub }) => {
+const EpisodeList = ({ name, ep, image, currentEp, isDub, hasSub, hasDub }) => {
   const navigation = useNavigation();
   const [chunks, setChunks] = useState(splitIntoChunks(ep));
   const [epList, setEpList] = useState(1);
@@ -55,7 +55,9 @@ const EpisodeList = ({ ep, image, currentEp, isDub, hasSub, hasDub }) => {
     const filteredEp = ep.filter(
       (episode) => episode.number.toString() === searchInput
     );
-
+    const nextEp = ep.filter(
+      (episode) => episode.number.toString() === searchInput + 1
+    );
     if (!filteredEp[0]) return null;
 
     return (
@@ -68,10 +70,12 @@ const EpisodeList = ({ ep, image, currentEp, isDub, hasSub, hasDub }) => {
             ep: ep,
             title: filteredEp[0].title,
             number: filteredEp[0].number,
-            cover: image,
+            cover: filteredEp[0].image,
             hasDub: hasDub,
             hasSub: hasSub,
             episodeHasDub: filteredEp[0]?.isDubbed,
+            nextEpisode: nextEp[0]?.id,
+            name: name,
           })
         }
       >
@@ -123,15 +127,16 @@ const EpisodeList = ({ ep, image, currentEp, isDub, hasSub, hasDub }) => {
             setValue={setEpList}
             setItems={() => {}}
             style={{
-              backgroundColor: "#000",
+              backgroundColor: "#1f1f1f",
               borderColor: "transparent",
               width: "100%",
+              zIndex: 0,
             }}
             textStyle={{
               color: "#32a88b",
             }}
             dropDownContainerStyle={{
-              backgroundColor: "#001",
+              backgroundColor: "#1f1f1f",
               borderColor: "transparent",
               width: "100%",
             }}
@@ -148,12 +153,14 @@ const EpisodeList = ({ ep, image, currentEp, isDub, hasSub, hasDub }) => {
         </View>
         <View
           style={{
-            width: "35%",
+            width: "40%",
             flexDirection: "row",
             borderWidth: 1,
             alignItems: "center",
-            borderRadius: 5,
+            borderRadius: 50,
             gap: 2,
+            backgroundColor: "#000",
+            paddingHorizontal: 10,
           }}
         >
           <Text>{searchIcon}</Text>
@@ -179,24 +186,28 @@ const EpisodeList = ({ ep, image, currentEp, isDub, hasSub, hasDub }) => {
         >
           {searchInput
             ? search()
-            : chunks[epList - 1]?.map((item) => (
+            : chunks[epList - 1]?.map((item, index) => (
                 <TouchableOpacity
                   style={
                     item?.number === currentEp ? styles.active : styles.btn
                   }
                   key={item?.id}
-                  onPress={() =>
+                  onPress={() => {
+                    const fullIndex = ep.findIndex((e) => e.id === item.id);
+                    const nextEpisode = ep[fullIndex + 1]?.id;
                     navigation.navigate("watchepisode", {
                       id: item.id,
                       ep: ep,
                       title: item.title,
                       number: item.number,
-                      cover: image,
+                      cover: item.image,
                       hasDub: hasDub,
                       hasSub: hasSub,
                       episodeHasDub: item?.isDubbed,
-                    })
-                  }
+                      nextEpisode: nextEpisode,
+                      name: name,
+                    });
+                  }}
                 >
                   <Text
                     style={{

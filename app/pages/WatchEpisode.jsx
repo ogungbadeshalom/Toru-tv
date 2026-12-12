@@ -1,6 +1,7 @@
 import {
   ActivityIndicator,
   Animated,
+  AppState,
   Dimensions,
   StatusBar,
   StyleSheet,
@@ -13,13 +14,19 @@ import {
 import Video from "react-native-video";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import * as ScreenOrientation from "expo-screen-orientation";
-import Slider from "@react-native-community/slider";
-import Icon from "react-native-vector-icons/MaterialIcons";
+import Icon from "react-native-vector-icons/FontAwesome5";
 import { useMemo } from "react";
 import VideoSettings from "../components/VideoSettings";
 import { useNavigation } from "expo-router";
 import * as SystemUI from "expo-system-ui";
 import EpisodeList from "../components/EpisodeList";
+import { useSharedValue } from "react-native-reanimated";
+import Slider from "@react-native-community/slider";
+import { useList } from "../components/Provider/WhatchlistProvider";
+import FontAwesome5 from "@expo/vector-icons/FontAwesome5";
+import Ionicons from "@expo/vector-icons/Ionicons";
+import Octicons from "@expo/vector-icons/Octicons";
+import FontAwesome6 from "@expo/vector-icons/FontAwesome6";
 
 function usePrevious(value) {
   const ref = useRef();
@@ -29,9 +36,24 @@ function usePrevious(value) {
   return ref.current;
 }
 const WatchEpisode = ({ route }) => {
-  const { id, ep, title, number, cover, hasSub, hasDub, episodeHasDub } =
-    route.params;
+  const { addToContinue } = useList();
+  const appState = useRef(AppState.currentState);
+  const {
+    id,
+    ep,
+    title,
+    number,
+    cover,
+    hasSub,
+    hasDub,
+    episodeHasDub,
+    nextEpisode,
+    name,
+    continueTime,
+    isContinue,
+  } = route.params;
   const [isDub, setIsDub] = useState(false);
+  const [episodeId, setEpisodeId] = useState(id);
   const [data, setData] = useState();
   const [loading, setLoading] = useState(false);
   const video = useRef(null);
@@ -44,18 +66,17 @@ const WatchEpisode = ({ route }) => {
     isPlaying: false,
     isSeeking: false,
   });
-  const [selectedSubtitleTrack, setSelectedSubtitleTrack] = useState({
-    type: "index",
-    value: 0,
-  });
   const [overlayVisible, setOverlayVisible] = useState(true);
   const [isVideoReady, setIsVideoReady] = useState(false);
   const [NullSubtitleIndex, setNullSubtitleIndex] = useState(0);
   const [duration, setDuration] = useState(0);
   const [currentTime, setCurrentTime] = useState(0);
   const timeoutRef = useRef(null);
-  const videoSource = data?.sources[0]?.url;
   const [isMute, setIsMute] = useState(false);
+  const [skipIntro, setSkipIntro] = useState(false);
+  const progress = useSharedValue();
+  const [qualityIndex, setQualityIndex] = useState(0);
+  const videoSource = data?.sources[qualityIndex]?.url;
   const [playerDimensions, setPlayerDimensions] = useState({
     width: 0,
     height: 0,
@@ -98,6 +119,21 @@ const WatchEpisode = ({ route }) => {
     [videoSource, subtitleTracks]
   );
   const prevSubIndex = usePrevious(subtitleIndex);
+  const saveProgress = () => {
+    addToContinue({
+      epId: id,
+      episodes: ep,
+      currentTime: currentTime,
+      duration: duration,
+      title: title,
+      number: number,
+      hasSub: hasSub,
+      hasDub: hasDub,
+      episodeHasDub: episodeHasDub,
+      cover: cover,
+      name: name,
+    });
+  };
   const handlePlayPress = useCallback(() => {
     if (video.current) {
       if (playbackState.isPlaying) {
@@ -134,10 +170,22 @@ const WatchEpisode = ({ route }) => {
       StatusBar.setHidden(false, "fade");
     }
   };
+  function skipIntroFunc(skip) {
+    if (
+      currentTime >= data?.intro?.start &&
+      currentTime < data?.intro?.end &&
+      skip
+    ) {
+      video.current.seek(data?.intro?.end);
+    }
+  }
+  useEffect(() => {
+    skipIntroFunc(skipIntro);
+  }, [currentTime, skipIntro]);
 
   useEffect(() => {
     if (isFullScreen) {
-      SystemUI.setBackgroundColorAsync("#000"); // Makes bar black if visible
+      SystemUI.setBackgroundColorAsync("#000");
     } else {
       SystemUI.setBackgroundColorAsync("#000");
     }
@@ -146,8 +194,41 @@ const WatchEpisode = ({ route }) => {
   const handlePlaybackStateChange = useCallback((state) => {
     setPlaybackState(state);
     console.log("Playback State:", state);
+    if (state === "paused" || state === "ended") {
+      saveProgress();
+    }
   }, []);
+  // When navigating away from screen
+  useEffect(() => {
+    const unsubscribe = navigation.addListener("beforeRemove", () => {
+      saveProgress();
+    });
 
+    return unsubscribe;
+  }, [navigation, currentTime, duration]);
+  // When app is backgrounded
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (nextAppState) => {
+      if (
+        appState.current.match(/active/) &&
+        nextAppState.match(/inactive|background/)
+      ) {
+        saveProgress();
+      }
+
+      appState.current = nextAppState;
+    });
+
+    return () => {
+      subscription.remove();
+    };
+  }, [currentTime, duration]);
+  // On unmount
+  useEffect(() => {
+    return () => {
+      saveProgress();
+    };
+  }, [currentTime, duration]);
   const handleSeek = (time) => {
     video.current.seek(time);
     setCurrentTime(time);
@@ -176,15 +257,16 @@ const WatchEpisode = ({ route }) => {
       setLoading(true);
       const apiUrl = process.env.EXPO_PUBLIC_API_URL;
       const response = await fetch(
-        `${apiUrl}/anime/zoro/watch/${id}?dub=${isDub}`
+        `${apiUrl}/anime/animepahe/watch?episodeId=${id}`
       );
       const res = await response.json();
       setData(res);
+      console.log("current epId", id);
+      console.log("next epId", nextEpisode);
     } catch (error) {
       console.error("Fetch error:", error);
     } finally {
       setLoading(false);
-      console.log(data);
     }
   };
 
@@ -192,7 +274,7 @@ const WatchEpisode = ({ route }) => {
   useEffect(() => {
     fetchData();
     setSubtitleIndex(undefined);
-  }, [id]);
+  }, [id, qualityIndex]);
   useEffect(() => {
     if (isDub && episodeHasDub) {
       fetchData();
@@ -218,7 +300,7 @@ const WatchEpisode = ({ route }) => {
   useEffect(() => {
     if (data?.subtitles && data?.subtitles?.length > 0) {
       setSubtitleTracks(data?.subtitles);
-      console.log("Subtitle Tracks: ", data?.subtitles);
+      // console.log("Subtitle Tracks: ", data?.subtitles);
     }
     showOverlay();
   }, [data?.subtitles]);
@@ -264,6 +346,7 @@ const WatchEpisode = ({ route }) => {
     }
   };
   const handleBackPress = () => {
+    saveProgress();
     if (isFullScreen) {
       setIsFullScreen(false);
       // Exit Fullscreen mode
@@ -290,6 +373,12 @@ const WatchEpisode = ({ route }) => {
     }
   };
 
+  // useEffect(()=>{
+  //   const continuePlay = () => {
+  //     if()
+  //   }
+  // })
+
   return (
     <View style={styles.container}>
       {!isVideoReady && (
@@ -303,7 +392,7 @@ const WatchEpisode = ({ route }) => {
             width: "100%",
           }}
         >
-          {console.log("video Sourse", videoSource)}
+          {/* {console.log("video Sourse", videoSource)} */}
           <ActivityIndicator color="#32a88b" size={50} />
         </View>
       )}
@@ -352,8 +441,10 @@ const WatchEpisode = ({ route }) => {
                 }}
                 progressUpdateInterval={1000}
                 onPlaybackStateChanged={handlePlaybackStateChange}
+                onBuffer={({ isBuffering }) => setIsVideoReady(!isBuffering)}
                 onLoad={({ duration, textTracks }) => {
                   setDuration(duration);
+                  video.current.seek(continueTime || 0);
                   setIsVideoReady(true);
                   const nullTrackCount =
                     textTracks?.filter(
@@ -361,7 +452,10 @@ const WatchEpisode = ({ route }) => {
                     ).length || 0;
                   setNullSubtitleIndex(nullTrackCount);
                   console.log(`duration: ${duration}`);
-                  console.log("cover: ", cover);
+                  // console.log("cover: ", cover);
+                }}
+                onEnd={() => {
+                  saveProgress();
                 }}
                 style={videoStyle}
                 onTextTracks={(event) => {
@@ -374,7 +468,7 @@ const WatchEpisode = ({ route }) => {
                     setEnglishIndex(englishTrack?.index);
                   }
                   console.log(`english: ${englishTrack?.index}`);
-                  console.log(`subtitle index: ${subtitleIndex}`);
+                  // console.log(`subtitle index: ${subtitleIndex}`);
                 }}
                 selectedTextTrack={{
                   type: "index",
@@ -420,11 +514,7 @@ const WatchEpisode = ({ route }) => {
                       }}
                       onPress={() => handleBackPress()}
                     >
-                      <Icon
-                        name="keyboard-backspace"
-                        color={"#fff"}
-                        size={30}
-                      />
+                      <Icon name="arrow-left" color={"#fff"} size={15} />
                       <Text
                         numberOfLines={1}
                         style={{
@@ -439,25 +529,23 @@ const WatchEpisode = ({ route }) => {
                     </TouchableOpacity>
                     <View style={{ flexDirection: "row", gap: 10 }}>
                       {/* SETTINGS */}
-                      {!isFullScreen && (
-                        <TouchableOpacity
-                          style={styles.button}
-                          onPress={() => setToggleSettings(!toggleSettings)}
-                        >
-                          <Text style={styles.buttonText}>
-                            <Icon name={"settings"} size={25} color="#fff" />
-                          </Text>
-                        </TouchableOpacity>
-                      )}
+                      <TouchableOpacity
+                        style={styles.button}
+                        onPress={() => setToggleSettings(!toggleSettings)}
+                      >
+                        <Text style={styles.buttonText}>
+                          <Ionicons name="settings" size={20} color="#fff" />
+                        </Text>
+                      </TouchableOpacity>
                     </View>
                   </View>
-                  <View style={{ flexDirection: "row", gap: 20 }}>
+                  <View style={{ flexDirection: "row", gap: 30 }}>
                     <TouchableOpacity
                       style={styles.button}
                       onPress={() => handleRewind(false)}
                     >
                       <Text style={styles.buttonText}>
-                        <Icon name={"replay-10"} size={45} color="#fff" />
+                        <Icon name={"backward"} size={30} color="#fff" />
                       </Text>
                     </TouchableOpacity>
                     <TouchableOpacity
@@ -465,13 +553,11 @@ const WatchEpisode = ({ route }) => {
                       onPress={() => handlePlayPress()}
                     >
                       <Text style={styles.buttonText}>
-                        <Icon
-                          name={
-                            playbackState.isPlaying ? "pause" : "play-arrow"
-                          }
-                          size={45}
-                          color="#fff"
-                        />
+                        {playbackState.isPlaying ? (
+                          <FontAwesome5 name="pause" size={30} color="#fff" />
+                        ) : (
+                          <FontAwesome5 name="pause" size={30} color="#fff" />
+                        )}
                       </Text>
                     </TouchableOpacity>
                     <TouchableOpacity
@@ -479,26 +565,22 @@ const WatchEpisode = ({ route }) => {
                       onPress={() => handleRewind(true)}
                     >
                       <Text style={styles.buttonText}>
-                        <Icon name={"forward-10"} size={45} color="#fff" />
+                        <Icon name={"forward"} size={30} color="#fff" />
                       </Text>
                     </TouchableOpacity>
                   </View>
                   <View
                     style={{
-                      flexDirection: "row",
+                      flexDirection: "column",
                       justifyContent: "space-evenly",
                       alignItems: "center",
                       height: 40,
                       bottom: 0,
                       width: "100%",
                       position: "absolute",
+                      marginBottom: 10,
                     }}
                   >
-                    <View>
-                      <Text style={styles.time} key={currentTime}>
-                        {formatTime(currentTime)}
-                      </Text>
-                    </View>
                     <Slider
                       style={styles.slider}
                       minimumValue={0}
@@ -517,26 +599,65 @@ const WatchEpisode = ({ route }) => {
                       onSlidingComplete={(value) => {
                         handleSeek(value);
                         setIsSeeking(false);
-                      }} // resume playback after seeking
+                      }}
                     />
-                    <Text style={styles.time}>{formatTime(duration)}</Text>
-                    {/* MUTE  */}
-                    <TouchableOpacity onPress={() => handleVolumePress()}>
-                      <Icon
-                        name={!isMute ? "volume-up" : "volume-off"}
-                        color={"#fff"}
-                        size={25}
-                      />
-                    </TouchableOpacity>
-                    <TouchableOpacity onPress={() => handleFullscreenToggle()}>
-                      <Text>
-                        <Icon
-                          name={isFullScreen ? "fullscreen-exit" : "fullscreen"}
-                          size={30}
-                          color={"#fff"}
-                        />
-                      </Text>
-                    </TouchableOpacity>
+                    <View
+                      style={{
+                        justifyContent: "space-between",
+                        width: "90%",
+                        flexDirection: "row",
+                        alignItems: "center",
+                      }}
+                    >
+                      <View>
+                        <Text style={styles.time} key={currentTime}>
+                          {formatTime(currentTime)} / {formatTime(duration)}
+                        </Text>
+                      </View>
+                      <View
+                        style={{
+                          flexDirection: "row",
+                          alignItems: "center",
+                          gap: 15,
+                        }}
+                      >
+                        {/* MUTE  */}
+                        <TouchableOpacity onPress={() => handleVolumePress()}>
+                          {isMute ? (
+                            <FontAwesome6
+                              name="volume-high"
+                              size={20}
+                              color="#fff"
+                            />
+                          ) : (
+                            <FontAwesome6
+                              name="volume-xmark"
+                              size={20}
+                              color="#fff"
+                            />
+                          )}
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          onPress={() => handleFullscreenToggle()}
+                        >
+                          <Text>
+                            {isFullScreen ? (
+                              <Octicons
+                                name="screen-normal"
+                                size={24}
+                                color="#fff"
+                              />
+                            ) : (
+                              <Octicons
+                                name="screen-full"
+                                size={24}
+                                color="#fff"
+                              />
+                            )}
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
                   </View>
                 </View>
               </Animated.View>
@@ -580,7 +701,7 @@ const WatchEpisode = ({ route }) => {
               style={[
                 styles.tabs,
                 {
-                  borderBottomColor: isDub ? "#32a88b" : "#fff",
+                  borderBottomColor: isDub ? "#32a88b" : "transparent",
                   opacity: isDub ? 1 : 0.5,
                 },
               ]}
@@ -598,15 +719,17 @@ const WatchEpisode = ({ route }) => {
           isDub={isDub}
           hasSub={hasSub}
           hasDub={hasDub}
+          name={name}
         />
       </View>
       {isVideoReady && (
         <VideoSettings
+          isFullScreen={isFullScreen}
           toggleSettings={toggleSettings}
           setToggleSettings={setToggleSettings}
-          setSubtitleIndex={setSubtitleIndex}
-          subtileTracks={subtitleTracks}
-          subtitleIndex={subtitleIndex}
+          qualitySources={data?.sources}
+          qualityIndex={qualityIndex}
+          setQualityIndex={setQualityIndex}
         />
       )}
     </View>
@@ -616,7 +739,7 @@ const WatchEpisode = ({ route }) => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#000",
+    backgroundColor: "#1f1f1f",
   },
   overlay: {
     ...StyleSheet.absoluteFillObject,
@@ -630,8 +753,8 @@ const styles = StyleSheet.create({
     color: "#fff",
   },
   slider: {
-    width: "60%",
-    height: 40,
+    width: "100%",
+    borderRadius: 5,
   },
   time: {
     color: "white",
